@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101820">
+  <title>A.L.B.E.R.T. — Personal AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">A</span><div><strong>A.L.B.E.R.T.</strong><small>Personal AI companion</small></div></div>
+      <button id="new-chat" class="new-chat">＋ New conversation</button>
+      <div class="side-label">RECENT CONVERSATIONS</div>
+      <nav id="conversation-list" aria-label="Conversation history"></nav>
+      <div class="side-foot"><span class="status-dot"></span><span id="provider-status">Checking provider…</span></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><span class="eyebrow">PERSONAL AI</span><h1>Good to see you.</h1></div><div class="mode-pill"><span class="status-dot"></span> OpenAI · approval required</div></header>
+      <section id="messages" class="messages" aria-live="polite">
+        <div class="welcome"><div class="welcome-icon">A</div><h2>How can I help?</h2><p>Ask me about engineering, software, research, or whatever you're working on.</p></div>
+      </section>
+      <form id="chat-form" class="composer">
+        <textarea id="message-input" rows="1" maxlength="12000" placeholder="Message A.L.B.E.R.T.…" aria-label="Message" required></textarea>
+        <div class="composer-bottom">
+          <label class="approval"><input id="approve-external" type="checkbox"><span>I approve sending this message and recent chat context to OpenAI.</span></label>
+          <button id="send-button" type="submit" aria-label="Send message">Send ↑</button>
+        </div>
+        <p class="privacy-note">Nothing is sent to OpenAI until you approve this request. Your API key stays on the server.</p>
+        <p id="error-message" class="error" role="alert"></p>
+      </form>
+    </main>
+  </div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
