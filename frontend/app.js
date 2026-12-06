@@ -1,146 +1,21 @@
-const messagesEl = document.getElementById("messages");
-const form = document.getElementById("chat-form");
-const input = document.getElementById("message-input");
-const approval = document.getElementById("approve-external");
-const sensitiveApproval = document.getElementById("approve-sensitive");
-const sendButton = document.getElementById("send-button");
-const errorEl = document.getElementById("error-message");
-const conversationList = document.getElementById("conversation-list");
-const privacyStatus = document.getElementById("privacy-status");
-let activeConversation = null;
-
-function addMessage(role, content) {
-  const welcome = messagesEl.querySelector(".welcome");
-  if (welcome) welcome.remove();
-  const node = document.createElement("article");
-  node.className = "message " + role;
-  const label = document.createElement("div");
-  label.className = "message-label";
-  label.textContent = role === "user" ? "YOU" : "A.L.B.E.R.T.";
-  const body = document.createElement("div");
-  body.textContent = content;
-  node.append(label, body);
-  messagesEl.append(node);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-}
-
-async function api(path, options = {}) {
-  const response = await fetch(path, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(typeof data.detail === "string" ? data.detail : data.detail?.message || "Request failed");
-    error.code = data.detail?.code;
-    throw error;
-  }
-  return data;
-}
-
-async function refreshConversations() {
-  const items = await api("/api/conversations");
-  conversationList.replaceChildren();
-  items.forEach(item => {
-    const button = document.createElement("button");
-    button.className = "conversation" + (item.id === activeConversation ? " active" : "");
-    button.textContent = item.title;
-    button.title = item.title;
-    button.addEventListener("click", () => openConversation(item.id));
-    conversationList.append(button);
-  });
-}
-
-async function newConversation() {
-  const item = await api("/api/conversations", {
-    method: "POST", body: JSON.stringify({ title: "New conversation" }),
-  });
-  activeConversation = item.id;
-  messagesEl.replaceChildren();
-  await refreshConversations();
-}
-
-async function openConversation(id) {
-  activeConversation = id;
-  const items = await api("/api/conversations/" + encodeURIComponent(id) + "/messages");
-  messagesEl.replaceChildren();
-  if (!items.length) {
-    const welcome = document.createElement("div");
-    welcome.className = "welcome";
-    const mark = document.createElement("div");
-    mark.className = "welcome-icon";
-    mark.textContent = "A";
-    const heading = document.createElement("h2");
-    heading.textContent = "How can I help?";
-    const paragraph = document.createElement("p");
-    paragraph.textContent = "English, മലയാളം, Manglish — speak naturally. Your data stays local unless you approve an external request.";
-    welcome.append(mark, heading, paragraph);
-    messagesEl.append(welcome);
-  } else {
-    items.forEach(item => addMessage(item.role, item.content));
-  }
-  await refreshConversations();
-}
-
-document.getElementById("new-chat").addEventListener("click", () => newConversation().catch(showError));
-form.addEventListener("submit", async event => {
-  event.preventDefault();
-  errorEl.textContent = "";
-  const message = input.value.trim();
-  if (!message) return;
-  if (!approval.checked) {
-    errorEl.textContent = "Please approve this individual request before it is sent to OpenAI.";
-    return;
-  }
-  if (!activeConversation) await newConversation();
-  addMessage("user", message);
-  input.value = "";
-  sendButton.disabled = true;
-  sendButton.textContent = "Inspecting…";
-  privacyStatus.textContent = "Inspecting message and recent context locally…";
-  try {
-    const result = await api("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        conversation_id: activeConversation,
-        message,
-        approve_external: true,
-        approve_sensitive: sensitiveApproval.checked,
-      }),
-    });
-    privacyStatus.textContent = result.privacy?.redacted_categories?.length
-      ? "Privacy inspection complete · redacted: " + result.privacy.redacted_categories.join(", ") + " · OpenAI"
-      : "Privacy inspection complete · OpenAI";
-    addMessage("assistant", result.reply);
-    await refreshConversations();
-  } catch (error) {
-    if (error.code === "sensitive_confirmation_required") {
-      sensitiveApproval.focus();
-      errorEl.textContent = error.message + " Tick the sensitive-information confirmation and send again if you consent.";
-    } else {
-      showError(error);
-    }
-    privacyStatus.textContent = "Request stopped · no response received";
-  } finally {
-    sendButton.disabled = false;
-    sendButton.textContent = "Send ↑";
-    approval.checked = false;
-    sensitiveApproval.checked = false;
-    input.focus();
-  }
-});
-
-function showError(error) {
-  errorEl.textContent = error.message || "Something went wrong.";
-}
-
-async function start() {
-  const health = await api("/api/health");
-  document.getElementById("provider-status").textContent =
-    health.api_key_configured ? "OpenAI configured · privacy gateway on" : "OpenAI key not configured";
-  await refreshConversations();
-  const items = await api("/api/conversations");
-  if (items.length) await openConversation(items[0].id);
-  else await newConversation();
-}
+const $=id=>document.getElementById(id);
+const messagesEl=$("messages"),input=$("message-input"),approval=$("approve-external"),sensitive=$("approve-sensitive"),errorEl=$("error-message"),conversationList=$("conversation-list"),privacyStatus=$("privacy-status");
+let activeConversation=null;
+async function api(path,options={}){const r=await fetch(path,{headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(typeof d.detail==="string"?d.detail:d.detail?.message||"Request failed");e.code=d.detail?.code;throw e;}return d;}
+function node(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n;}
+function addMessage(role,content){messagesEl.querySelector(".welcome")?.remove();const a=node("article","message "+role),l=node("div","message-label",role==="user"?"YOU":"A.L.B.E.R.T."),b=node("div","",content);a.append(l,b);messagesEl.append(a);messagesEl.scrollTop=messagesEl.scrollHeight;}
+async function refreshConversations(){const xs=await api("/api/conversations");conversationList.replaceChildren();xs.forEach(x=>{const b=node("button","conversation",x.title);b.addEventListener("click",()=>openConversation(x.id));conversationList.append(b);});}
+async function newConversation(){const x=await api("/api/conversations",{method:"POST",body:JSON.stringify({title:"New conversation"})});activeConversation=x.id;messagesEl.replaceChildren();await refreshConversations();}
+async function openConversation(id){activeConversation=id;const xs=await api("/api/conversations/"+encodeURIComponent(id)+"/messages");messagesEl.replaceChildren();if(!xs.length){const w=node("div","welcome");w.append(node("div","welcome-icon","A"),node("h2","","How can I help?"),node("p","","English, മലയാളം, Manglish — speak naturally. Your data stays local unless you approve an external request."));messagesEl.append(w);}else xs.forEach(x=>addMessage(x.role,x.content));await refreshConversations();}
+function showError(e){errorEl.textContent=e.message||"Something went wrong.";}
+$("new-chat").addEventListener("click",()=>newConversation().catch(showError));
+$("chat-form").addEventListener("submit",async e=>{e.preventDefault();errorEl.textContent="";const message=input.value.trim();if(!message)return;if(!approval.checked){errorEl.textContent="Approve this individual request before sending it to OpenAI.";return;}if(!activeConversation)await newConversation();addMessage("user",message);input.value="";const send=$("send-button");send.disabled=true;send.textContent="Inspecting…";privacyStatus.textContent="Inspecting message and recent context locally…";try{const x=await api("/api/chat",{method:"POST",body:JSON.stringify({conversation_id:activeConversation,message,approve_external:true,approve_sensitive:sensitive.checked})});privacyStatus.textContent=x.privacy?.redacted_categories?.length?"Privacy inspection complete · redacted: "+x.privacy.redacted_categories.join(", ")+" · OpenAI":"Privacy inspection complete · OpenAI";addMessage("assistant",x.reply);await refreshConversations();}catch(err){if(err.code==="sensitive_confirmation_required"){sensitive.focus();errorEl.textContent=err.message+" Confirm only if you consent, then send again.";}else showError(err);privacyStatus.textContent="Request stopped · no response received";}finally{send.disabled=false;send.textContent="Send ↑";approval.checked=false;sensitive.checked=false;input.focus();}});
+async function loadMemories(){const xs=await api("/api/memories"),list=$("memory-list");list.replaceChildren();if(!xs.length)list.append(node("p","empty-state","No saved memories yet."));xs.forEach(x=>{const card=node("article","data-card");card.append(node("div","data-meta",x.category),node("p","data-content",x.content));const actions=node("div","data-actions"),edit=node("button","quiet-button","Edit"),del=node("button","quiet-button danger","Delete");edit.onclick=async()=>{const content=prompt("Edit memory",x.content);if(content?.trim()){await api("/api/memories/"+x.id,{method:"PUT",body:JSON.stringify({category:x.category,content:content.trim()})});await loadMemories();}};del.onclick=async()=>{if(confirm("Delete this memory?")){await api("/api/memories/"+x.id,{method:"DELETE"});await loadMemories();}};actions.append(edit,del);card.append(actions);list.append(card);});}
+$("memory-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/memories",{method:"POST",body:JSON.stringify({category:$("memory-category").value,content:$("memory-content").value.trim()})});$("memory-content").value="";await loadMemories();}catch(err){alert(err.message);}};
+async function loadKnowledge(){const xs=await api("/api/knowledge"),list=$("knowledge-list");list.replaceChildren();if(!xs.length)list.append(node("p","empty-state","Your local library is empty."));xs.forEach(x=>{const card=node("article","data-card");card.append(node("strong","data-title",x.title),node("div","data-meta",x.source_name+" · "+x.content_length+" characters"));const actions=node("div","data-actions"),read=node("button","quiet-button","Read"),del=node("button","quiet-button danger","Delete");read.onclick=async()=>{const d=await api("/api/knowledge/"+x.id),dlg=node("dialog","document-dialog");dlg.append(node("h3","",d.title),node("pre","document-body",d.content));const close=node("button","quiet-button","Close");close.onclick=()=>dlg.close();dlg.append(close);document.body.append(dlg);dlg.showModal();dlg.onclose=()=>dlg.remove();};del.onclick=async()=>{if(confirm("Delete this local document?")){await api("/api/knowledge/"+x.id,{method:"DELETE"});await loadKnowledge();}};actions.append(read,del);card.append(actions);list.append(card);});}
+$("knowledge-form").onsubmit=async e=>{e.preventDefault();try{await api("/api/knowledge",{method:"POST",body:JSON.stringify({title:$("knowledge-title").value.trim(),source_name:$("knowledge-source").value.trim(),content:$("knowledge-content").value.trim()})});$("knowledge-title").value="";$("knowledge-content").value="";await loadKnowledge();}catch(err){alert(err.message);}};
+async function searchLocal(){const q=$("local-search").value.trim();if(q.length<2)return;const x=await api("/api/search?q="+encodeURIComponent(q)),list=$("search-results");list.replaceChildren();list.append(node("div","section-label","MEMORY MATCHES"));x.memories.forEach(m=>{const c=node("article","data-card");c.append(node("div","data-meta",m.category),node("p","data-content",m.content));list.append(c);});list.append(node("div","section-label","KNOWLEDGE MATCHES"));x.documents.forEach(d=>{const c=node("article","data-card");c.append(node("strong","data-title",d.title),node("div","data-meta",d.source_name),node("p","data-content",d.excerpt));list.append(c);});if(!x.memories.length&&!x.documents.length)list.append(node("p","empty-state","No local matches found."));}
+$("search-button").onclick=()=>searchLocal().catch(showError);$("local-search").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();searchLocal().catch(showError);}};
+document.querySelectorAll(".view-tab").forEach(t=>t.onclick=async()=>{document.querySelectorAll(".view-tab").forEach(x=>x.classList.toggle("active",x===t));document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id===t.dataset.view+"-view"));if(t.dataset.view==="memory")await loadMemories().catch(showError);if(t.dataset.view==="knowledge")await loadKnowledge().catch(showError);});
+async function start(){const h=await api("/api/health");$("provider-status").textContent=h.api_key_configured?"OpenAI configured · privacy gateway on":"OpenAI key not configured";await refreshConversations();const xs=await api("/api/conversations");if(xs.length)await openConversation(xs[0].id);else await newConversation();}
 start().catch(showError);
