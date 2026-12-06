@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -138,7 +138,7 @@ def remove_knowledge(id:str):
         if not c.execute("DELETE FROM knowledge_documents WHERE id=?",(id,)).rowcount: raise HTTPException(404,"Knowledge document not found")
         return {"deleted":True,"id":id}
 @app.get("/api/search")
-def search(q:str=Field(min_length=2,max_length=200)):
+def search(q:str=Query(min_length=2,max_length=200)):
     terms=[x.replace('"','""') for x in q.strip().split() if x]
     if not terms: raise HTTPException(400,"Enter a search term")
     match=" AND ".join('"'+x+'"' for x in terms)
