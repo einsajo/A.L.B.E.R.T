@@ -1,9 +1,10 @@
-"""Chat orchestration: consent -> privacy inspection -> provider -> local persistence."""
+"""Chat orchestration: local routing first; external only behind consent + privacy."""
 from __future__ import annotations
 
 import sqlite3
 from fastapi import HTTPException
 
+from backend import router
 from backend.privacy import inspect_outbound
 from backend.providers import ChatProvider, ProviderError
 
@@ -17,11 +18,61 @@ SYSTEM_PROMPT = (
 )
 
 
+def _store_exchange(conn: sqlite3.Connection, conversation_id: str,
+                    message: str, answer: str, mode: str) -> None:
+    conn.execute(
+        "INSERT INTO messages(conversation_id, role, content, mode) VALUES (?, 'user', ?, ?)",
+        (conversation_id, message, mode),
+    )
+    conn.execute(
+        "INSERT INTO messages(conversation_id, role, content, mode) VALUES (?, 'assistant', ?, ?)",
+        (conversation_id, answer, mode),
+    )
+    conn.execute(
+        "UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (conversation_id,),
+    )
+
+
 def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
              approve_external: bool, approve_sensitive: bool,
-             provider: ChatProvider) -> dict:
+             provider: ChatProvider | None, version: str = "0.4.0") -> dict:
+    exists = conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    if not exists:
+        raise HTTPException(404, "Conversation not found")
+
+    # Local-first: deterministic tools answer without any provider, approval,
+    # or data leaving the device (specification section 5.3 and 6).
+    local = router.try_local(conn, message, provider is not None, version)
+    if local is not None:
+        _store_exchange(conn, conversation_id, message, local["reply"], "local_tools")
+        return {
+            "conversation_id": conversation_id,
+            "reply": local["reply"],
+            "usage": None,
+            "execution": local["execution"],
+            "privacy": {
+                "inspected": False,
+                "redacted_categories": [],
+                "provider": None,
+                "external": False,
+            },
+        }
+
     if not approve_external:
-        raise HTTPException(403, "Explicit approval is required for every external AI request.")
+        raise HTTPException(
+            403,
+            "This request needs an external AI model. Approve this individual request and "
+            "send it again, or ask something I can handle locally (engineering calculations, "
+            "searching your library, server diagnostics — try 'help').",
+        )
+    if provider is None:
+        raise HTTPException(
+            503,
+            "No external AI provider is configured. Local tools still work: try 'help', an "
+            "engineering calculation, or searching your library.",
+        )
+
     inspection = inspect_outbound(message)
     if inspection.sensitive and not approve_sensitive:
         raise HTTPException(
@@ -34,9 +85,6 @@ def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
             },
         )
 
-    exists = conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
-    if not exists:
-        raise HTTPException(404, "Conversation not found")
     rows = conn.execute(
         "SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 12",
         (conversation_id,),
@@ -73,22 +121,12 @@ def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
     answer = inspection.restore(answer)
     for item in inspected_history:
         answer = item.restore(answer)
-    conn.execute(
-        "INSERT INTO messages(conversation_id, role, content) VALUES (?, 'user', ?)",
-        (conversation_id, message),
-    )
-    conn.execute(
-        "INSERT INTO messages(conversation_id, role, content) VALUES (?, 'assistant', ?)",
-        (conversation_id, answer),
-    )
-    conn.execute(
-        "UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        (conversation_id,),
-    )
+    _store_exchange(conn, conversation_id, message, answer, "external_openai")
     return {
         "conversation_id": conversation_id,
         "reply": answer,
         "usage": usage,
+        "execution": {"mode": "external_openai", "external": True},
         "privacy": {
             "inspected": True,
             "redacted_categories": inspection.categories,

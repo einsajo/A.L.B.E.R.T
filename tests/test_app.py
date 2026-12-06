@@ -48,7 +48,7 @@ class ServiceTests(unittest.TestCase):
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,
-                conversation_id TEXT, role TEXT, content TEXT,
+                conversation_id TEXT, role TEXT, content TEXT, mode TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP);
             INSERT INTO conversations(id,title) VALUES ('c1','test');
         """)

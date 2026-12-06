@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from backend.engineering import TOOLS
 from backend.providers import OpenAIProvider
 from backend.service import run_chat
 
@@ -18,7 +19,7 @@ DB_PATH=Path(os.getenv("ALBERT_DB_PATH",str(ROOT/"data"/"albert.db")))
 MODEL=os.getenv("OPENAI_MODEL","gpt-4.1-mini")
 API_KEY=os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
-app=FastAPI(title="A.L.B.E.R.T.",version="0.3.0")
+app=FastAPI(title="A.L.B.E.R.T.",version="0.4.0")
 app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
 @contextmanager
@@ -41,6 +42,9 @@ def initialize_database():
         CREATE TABLE IF NOT EXISTS knowledge_documents(id TEXT PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NULL,source_name TEXT NOT NULL DEFAULT 'manual note',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(document_id UNINDEXED,title,content,tokenize='unicode61');
         """)
+        cols={r["name"] for r in c.execute("PRAGMA table_info(messages)")}
+        if "mode" not in cols:
+            c.execute("ALTER TABLE messages ADD COLUMN mode TEXT")
 initialize_database()
 
 class NewConversation(BaseModel):
@@ -67,7 +71,7 @@ def provider():
 def index(): return FileResponse(ROOT/"frontend"/"index.html")
 @app.get("/api/health")
 def health():
-    return {"status":"ok","provider":"openai","model":MODEL,"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","version":app.version}
+    return {"status":"ok","provider":"openai","model":MODEL,"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"execution_modes":["local_tools","external_openai"],"version":app.version}
 @app.get("/api/conversations")
 def conversations():
     with database() as c: return [dict(x) for x in c.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC,rowid DESC")]
@@ -81,14 +85,26 @@ def new_conversation(p:NewConversation):
 def messages(id:str):
     with database() as c:
         if not exists(c,id): raise HTTPException(404,"Conversation not found")
-        return [dict(x) for x in c.execute("SELECT id,role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id",(id,))]
+        return [dict(x) for x in c.execute("SELECT id,role,content,mode,created_at FROM messages WHERE conversation_id=? ORDER BY id",(id,))]
 @app.post("/api/chat")
 def chat(p:ChatRequest):
-    if not p.approve_external: raise HTTPException(403,"Explicit approval is required for every external AI request.")
-    ai=provider()
-    if ai is None: raise HTTPException(503,"OpenAI is not configured. Add OPENAI_API_KEY to the server environment.")
     with database() as c:
-        return run_chat(c,p.conversation_id,p.message,p.approve_external,p.approve_sensitive,ai)
+        return run_chat(c,p.conversation_id,p.message,p.approve_external,p.approve_sensitive,provider(),app.version)
+
+class EngineeringRequest(BaseModel):
+    tool:str=Field(min_length=1,max_length=60)
+    inputs:dict=Field(default_factory=dict)
+
+@app.post("/api/engineering")
+def engineering_calculate(p:EngineeringRequest):
+    fn=TOOLS.get(p.tool)
+    if fn is None: raise HTTPException(404,f"Unknown tool. Available: {', '.join(sorted(TOOLS))}")
+    try:
+        return fn(**p.inputs)
+    except TypeError:
+        raise HTTPException(422,f"Invalid inputs for {p.tool}. Check the required fields.") from None
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
 
 @app.get("/api/memories")
 def memories():
