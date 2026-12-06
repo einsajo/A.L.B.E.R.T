@@ -1,170 +1,148 @@
-"""A.L.B.E.R.T. API: local persistence and consent-gated provider orchestration."""
+"""A.L.B.E.R.T. local API."""
 from __future__ import annotations
-
-import logging
-import os
-import sqlite3
-import uuid
+import logging, os, sqlite3, uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
-
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-
 from backend.providers import OpenAIProvider
 from backend.service import run_chat
 
-ROOT = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT / ".env")
-DB_PATH = Path(os.getenv("ALBERT_DB_PATH", str(ROOT / "data" / "albert.db")))
-MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
-API_KEY = os.getenv("OPENAI_API_KEY")
-logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-log = logging.getLogger("albert")
-
-app = FastAPI(title="A.L.B.E.R.T.", version="0.2.0")
-app.mount("/static", StaticFiles(directory=ROOT / "frontend"), name="static")
-
+ROOT=Path(__file__).resolve().parents[1]
+load_dotenv(ROOT/".env")
+DB_PATH=Path(os.getenv("ALBERT_DB_PATH",str(ROOT/"data"/"albert.db")))
+MODEL=os.getenv("OPENAI_MODEL","gpt-4.1-mini")
+API_KEY=os.getenv("OPENAI_API_KEY")
+logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
+app=FastAPI(title="A.L.B.E.R.T.",version="0.3.0")
+app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
 @contextmanager
-def database() -> Iterator[sqlite3.Connection]:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+def database()->Iterator[sqlite3.Connection]:
+    DB_PATH.parent.mkdir(parents=True,exist_ok=True)
+    conn=sqlite3.connect(DB_PATH); conn.row_factory=sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
     try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+        yield conn; conn.commit()
+    finally: conn.close()
 
-
-def initialize_database() -> None:
-    with database() as conn:
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS conversations (
-                id TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                conversation_id TEXT NOT NULL REFERENCES conversations(id),
-                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE INDEX IF NOT EXISTS idx_messages_conversation
-                ON messages(conversation_id, id);
+def initialize_database():
+    with database() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS conversations(id TEXT PRIMARY KEY,title TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES conversations(id),role TEXT NOT NULL CHECK(role IN ('user','assistant')),content TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id,id);
+        CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('personal','project','preference','communication')),content TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'user',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(memory_id UNINDEXED,category,content,tokenize='unicode61');
+        CREATE TABLE IF NOT EXISTS knowledge_documents(id TEXT PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NULL,source_name TEXT NOT NULL DEFAULT 'manual note',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(document_id UNINDEXED,title,content,tokenize='unicode61');
         """)
-
-
 initialize_database()
 
-
 class NewConversation(BaseModel):
-    title: str = Field(default="New conversation", min_length=1, max_length=120)
-
-
+    title:str=Field(default="New conversation",min_length=1,max_length=120)
 class ChatRequest(BaseModel):
-    conversation_id: str = Field(min_length=1, max_length=80)
-    message: str = Field(min_length=1, max_length=12000)
-    approve_external: bool = False
-    approve_sensitive: bool = False
+    conversation_id:str=Field(min_length=1,max_length=80)
+    message:str=Field(min_length=1,max_length=12000)
+    approve_external:bool=False
+    approve_sensitive:bool=False
+class MemoryInput(BaseModel):
+    category:str=Field(pattern="^(personal|project|preference|communication)$")
+    content:str=Field(min_length=1,max_length=4000)
+class KnowledgeInput(BaseModel):
+    title:str=Field(min_length=1,max_length=200)
+    content:str=Field(min_length=1,max_length=50000)
+    source_name:str=Field(default="manual note",max_length=200)
 
-
-def conversation_exists(conn: sqlite3.Connection, conversation_id: str) -> bool:
-    return conn.execute(
-        "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
-    ).fetchone() is not None
-
-
-def configured_provider():
-    if not API_KEY:
-        return None
-    return OpenAIProvider(api_key=API_KEY, model=MODEL)
-
+def exists(c,id):
+    return c.execute("SELECT 1 FROM conversations WHERE id=?",(id,)).fetchone() is not None
+def provider():
+    return OpenAIProvider(api_key=API_KEY,model=MODEL) if API_KEY else None
 
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(ROOT / "frontend" / "index.html")
-
-
+def index(): return FileResponse(ROOT/"frontend"/"index.html")
 @app.get("/api/health")
-def health() -> dict:
-    return {
-        "status": "ok",
-        "provider": "openai",
-        "model": MODEL,
-        "api_key_configured": bool(API_KEY),
-        "external_processing": "per_request_approval_and_sensitive_confirmation",
-        "privacy_gateway": "enabled",
-        "version": app.version,
-    }
-
-
+def health():
+    return {"status":"ok","provider":"openai","model":MODEL,"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","version":app.version}
 @app.get("/api/conversations")
-def list_conversations() -> list[dict]:
-    with database() as conn:
-        rows = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations "
-            "ORDER BY updated_at DESC, rowid DESC"
-        ).fetchall()
-        return [dict(row) for row in rows]
-
-
+def conversations():
+    with database() as c: return [dict(x) for x in c.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC,rowid DESC")]
 @app.post("/api/conversations")
-def create_conversation(payload: NewConversation) -> dict:
-    conversation_id = str(uuid.uuid4())
-    with database() as conn:
-        conn.execute(
-            "INSERT INTO conversations(id, title) VALUES (?, ?)",
-            (conversation_id, payload.title.strip() or "New conversation"),
-        )
-        row = conn.execute(
-            "SELECT id, title, created_at, updated_at FROM conversations WHERE id = ?",
-            (conversation_id,),
-        ).fetchone()
-        return dict(row)
-
-
-@app.get("/api/conversations/{conversation_id}/messages")
-def get_messages(conversation_id: str) -> list[dict]:
-    with database() as conn:
-        if not conversation_exists(conn, conversation_id):
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        rows = conn.execute(
-            "SELECT id, role, content, created_at FROM messages "
-            "WHERE conversation_id = ? ORDER BY id",
-            (conversation_id,),
-        ).fetchall()
-        return [dict(row) for row in rows]
-
-
+def new_conversation(p:NewConversation):
+    id=str(uuid.uuid4())
+    with database() as c:
+        c.execute("INSERT INTO conversations(id,title) VALUES(?,?)",(id,p.title.strip() or "New conversation"))
+        return dict(c.execute("SELECT * FROM conversations WHERE id=?",(id,)).fetchone())
+@app.get("/api/conversations/{id}/messages")
+def messages(id:str):
+    with database() as c:
+        if not exists(c,id): raise HTTPException(404,"Conversation not found")
+        return [dict(x) for x in c.execute("SELECT id,role,content,created_at FROM messages WHERE conversation_id=? ORDER BY id",(id,))]
 @app.post("/api/chat")
-def chat(payload: ChatRequest) -> dict:
-    if not payload.approve_external:
-        raise HTTPException(
-            status_code=403,
-            detail="Explicit approval is required for every external AI request.",
-        )
-    provider = configured_provider()
-    if provider is None:
-        raise HTTPException(
-            status_code=503,
-            detail="OpenAI is not configured. Add OPENAI_API_KEY to the server environment.",
-        )
-    with database() as conn:
-        return run_chat(
-            conn=conn,
-            conversation_id=payload.conversation_id,
-            message=payload.message,
-            approve_external=payload.approve_external,
-            approve_sensitive=payload.approve_sensitive,
-            provider=provider,
-        )
+def chat(p:ChatRequest):
+    if not p.approve_external: raise HTTPException(403,"Explicit approval is required for every external AI request.")
+    ai=provider()
+    if ai is None: raise HTTPException(503,"OpenAI is not configured. Add OPENAI_API_KEY to the server environment.")
+    with database() as c:
+        return run_chat(c,p.conversation_id,p.message,p.approve_external,p.approve_sensitive,ai)
+
+@app.get("/api/memories")
+def memories():
+    with database() as c: return [dict(x) for x in c.execute("SELECT * FROM memories ORDER BY updated_at DESC")]
+@app.post("/api/memories")
+def add_memory(p:MemoryInput):
+    id=str(uuid.uuid4()); content=p.content.strip()
+    with database() as c:
+        c.execute("INSERT INTO memories(id,category,content) VALUES(?,?,?)",(id,p.category,content))
+        c.execute("INSERT INTO memories_fts VALUES(?,?,?)",(id,p.category,content))
+        return dict(c.execute("SELECT * FROM memories WHERE id=?",(id,)).fetchone())
+@app.put("/api/memories/{id}")
+def edit_memory(id:str,p:MemoryInput):
+    with database() as c:
+        if not c.execute("SELECT 1 FROM memories WHERE id=?",(id,)).fetchone(): raise HTTPException(404,"Memory not found")
+        c.execute("UPDATE memories SET category=?,content=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",(p.category,p.content.strip(),id))
+        c.execute("DELETE FROM memories_fts WHERE memory_id=?",(id,))
+        c.execute("INSERT INTO memories_fts VALUES(?,?,?)",(id,p.category,p.content.strip()))
+        return dict(c.execute("SELECT * FROM memories WHERE id=?",(id,)).fetchone())
+@app.delete("/api/memories/{id}")
+def remove_memory(id:str):
+    with database() as c:
+        c.execute("DELETE FROM memories_fts WHERE memory_id=?",(id,))
+        if not c.execute("DELETE FROM memories WHERE id=?",(id,)).rowcount: raise HTTPException(404,"Memory not found")
+        return {"deleted":True,"id":id}
+
+@app.get("/api/knowledge")
+def knowledge():
+    with database() as c: return [dict(x) for x in c.execute("SELECT id,title,source_name,created_at,updated_at,length(content) content_length FROM knowledge_documents ORDER BY updated_at DESC")]
+@app.post("/api/knowledge")
+def add_knowledge(p:KnowledgeInput):
+    id=str(uuid.uuid4()); title=p.title.strip(); content=p.content.strip()
+    with database() as c:
+        c.execute("INSERT INTO knowledge_documents(id,title,content,source_name) VALUES(?,?,?,?)",(id,title,content,p.source_name.strip() or "manual note"))
+        c.execute("INSERT INTO knowledge_fts VALUES(?,?,?)",(id,title,content))
+        return dict(c.execute("SELECT id,title,source_name,created_at,updated_at,length(content) content_length FROM knowledge_documents WHERE id=?",(id,)).fetchone())
+@app.get("/api/knowledge/{id}")
+def read_knowledge(id:str):
+    with database() as c:
+        row=c.execute("SELECT * FROM knowledge_documents WHERE id=?",(id,)).fetchone()
+        if not row: raise HTTPException(404,"Knowledge document not found")
+        return dict(row)
+@app.delete("/api/knowledge/{id}")
+def remove_knowledge(id:str):
+    with database() as c:
+        c.execute("DELETE FROM knowledge_fts WHERE document_id=?",(id,))
+        if not c.execute("DELETE FROM knowledge_documents WHERE id=?",(id,)).rowcount: raise HTTPException(404,"Knowledge document not found")
+        return {"deleted":True,"id":id}
+@app.get("/api/search")
+def search(q:str=Field(min_length=2,max_length=200)):
+    terms=[x.replace('"','""') for x in q.strip().split() if x]
+    if not terms: raise HTTPException(400,"Enter a search term")
+    match=" AND ".join('"'+x+'"' for x in terms)
+    with database() as c:
+        ms=c.execute("SELECT m.id,m.category,m.content,m.updated_at FROM memories_fts f JOIN memories m ON m.id=f.memory_id WHERE memories_fts MATCH ? LIMIT 20",(match,)).fetchall()
+        ds=c.execute("SELECT d.id,d.title,d.source_name,snippet(knowledge_fts,2,'[',']','…',18) excerpt FROM knowledge_fts JOIN knowledge_documents d ON d.id=knowledge_fts.document_id WHERE knowledge_fts MATCH ? LIMIT 20",(match,)).fetchall()
+        return {"query":q,"memories":[dict(x) for x in ms],"documents":[dict(x) for x in ds]}
