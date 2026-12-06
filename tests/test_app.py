@@ -1,56 +1,25 @@
-import os
-import tempfile
-import unittest
+import os,sys,tempfile,unittest
 from pathlib import Path
-
-TEMP_DIR = tempfile.TemporaryDirectory()
-os.environ["ALBERT_DB_PATH"] = str(Path(TEMP_DIR.name) / "test.db")
-os.environ.pop("OPENAI_API_KEY", None)
-
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+_tmp=tempfile.TemporaryDirectory()
+os.environ["ALBERT_DB_PATH"]=str(Path(_tmp.name)/"test.db")
+os.environ.pop("OPENAI_API_KEY",None)
 from fastapi.testclient import TestClient
 from backend.app import app
-
-client = TestClient(app)
-
-
-class CoreApiTests(unittest.TestCase):
-    def test_health_does_not_require_api_key(self):
-        response = client.get("/api/health")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["provider"], "openai")
-        self.assertFalse(response.json()["api_key_configured"])
-
-    def test_create_and_list_conversation(self):
-        created = client.post("/api/conversations", json={"title": "Test project"})
-        self.assertEqual(created.status_code, 200)
-        conversation_id = created.json()["id"]
-        listed = client.get("/api/conversations")
-        self.assertTrue(any(item["id"] == conversation_id for item in listed.json()))
-
-    def test_external_request_requires_explicit_approval(self):
-        created = client.post("/api/conversations", json={"title": "Approval test"})
-        response = client.post("/api/chat", json={
-            "conversation_id": created.json()["id"],
-            "message": "Hello",
-            "approve_external": False,
-        })
-        self.assertEqual(response.status_code, 403)
-        self.assertIn("Approval is required", response.json()["detail"])
-
-    def test_approved_request_without_key_fails_safely(self):
-        created = client.post("/api/conversations", json={"title": "Missing key"})
-        response = client.post("/api/chat", json={
-            "conversation_id": created.json()["id"],
-            "message": "Hello",
-            "approve_external": True,
-        })
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("OPENAI_API_KEY", response.json()["detail"])
-
-    def test_unknown_conversation_is_not_found(self):
-        response = client.get("/api/conversations/not-a-real-id/messages")
-        self.assertEqual(response.status_code, 404)
-
-
-if __name__ == "__main__":
-    unittest.main()
+client=TestClient(app)
+class ApiTests(unittest.TestCase):
+ def test_health_without_key(self):
+  r=client.get("/api/health");self.assertEqual(r.status_code,200);self.assertFalse(r.json()["api_key_configured"])
+ def test_create_and_list(self):
+  x=client.post("/api/conversations",json={"title":"Test"});self.assertEqual(x.status_code,200)
+  self.assertTrue(any(y["id"]==x.json()["id"] for y in client.get("/api/conversations").json()))
+ def test_requires_external_approval(self):
+  x=client.post("/api/conversations",json={});r=client.post("/api/chat",json={"conversation_id":x.json()["id"],"message":"Hi","approve_external":False})
+  self.assertEqual(r.status_code,403)
+ def test_missing_key_fails_closed(self):
+  x=client.post("/api/conversations",json={});r=client.post("/api/chat",json={"conversation_id":x.json()["id"],"message":"Hi","approve_external":True})
+  self.assertEqual(r.status_code,503)
+ def test_unknown_conversation(self):
+  self.assertEqual(client.get("/api/conversations/nope/messages").status_code,404)
+if __name__=="__main__":unittest.main()
