@@ -19,15 +19,16 @@
     <main class="main">
       <header class="topbar"><div><span class="eyebrow">PERSONAL AI</span><h1>Good to see you.</h1></div><div class="mode-pill"><span class="status-dot"></span> OpenAI · approval required</div></header>
       <section id="messages" class="messages" aria-live="polite">
-        <div class="welcome"><div class="welcome-icon">A</div><h2>How can I help?</h2><p>Ask me about engineering, software, research, or whatever you're working on.</p></div>
+        <div class="welcome"><div class="welcome-icon">A</div><h2>How can I help?</h2><p>English, മലയാളം, Manglish — speak naturally. Ask about engineering, software, research, or your projects.</p></div>
       </section>
       <form id="chat-form" class="composer">
-        <textarea id="message-input" rows="1" maxlength="12000" placeholder="Message A.L.B.E.R.T.…" aria-label="Message" required></textarea>
-        <div class="composer-bottom">
-          <label class="approval"><input id="approve-external" type="checkbox"><span>I approve sending this message and recent chat context to OpenAI.</span></label>
-          <button id="send-button" type="submit" aria-label="Send message">Send ↑</button>
+        <textarea id="message-input" rows="1" maxlength="12000" placeholder="Message A.L.B.E.R.T.… / ഇവിടെ ചോദിക്കൂ…" aria-label="Message" required></textarea>
+        <div class="consent-row">
+          <label class="approval"><input id="approve-external" type="checkbox"><span>I approve sending this request and recent chat context to OpenAI.</span></label>
+          <label class="approval sensitive-approval"><input id="approve-sensitive" type="checkbox"><span>I understand this may include sensitive information and still want to send it.</span></label>
         </div>
-        <p class="privacy-note">Nothing is sent to OpenAI until you approve this request. Your API key stays on the server.</p>
+        <div class="composer-bottom"><span id="privacy-status" class="privacy-status">Privacy inspection runs before every external request.</span><button id="send-button" type="submit" aria-label="Send message">Send ↑</button></div>
+        <p class="privacy-note">Email, phone, API-key-like strings and IP addresses are redacted before sending. Pattern checks are not guaranteed anonymization. Nothing is sent without approval.</p>
         <p id="error-message" class="error" role="alert"></p>
       </form>
     </main>

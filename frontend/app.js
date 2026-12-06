@@ -2,9 +2,11 @@ const messagesEl = document.getElementById("messages");
 const form = document.getElementById("chat-form");
 const input = document.getElementById("message-input");
 const approval = document.getElementById("approve-external");
+const sensitiveApproval = document.getElementById("approve-sensitive");
 const sendButton = document.getElementById("send-button");
 const errorEl = document.getElementById("error-message");
 const conversationList = document.getElementById("conversation-list");
+const privacyStatus = document.getElementById("privacy-status");
 let activeConversation = null;
 
 function addMessage(role, content) {
@@ -28,7 +30,11 @@ async function api(path, options = {}) {
     ...options,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Request failed");
+  if (!response.ok) {
+    const error = new Error(typeof data.detail === "string" ? data.detail : data.detail?.message || "Request failed");
+    error.code = data.detail?.code;
+    throw error;
+  }
   return data;
 }
 
@@ -61,7 +67,14 @@ async function openConversation(id) {
   if (!items.length) {
     const welcome = document.createElement("div");
     welcome.className = "welcome";
-    welcome.innerHTML = '<div class="welcome-icon">A</div><h2>How can I help?</h2><p>Ask me about engineering, software, research, or whatever you are working on.</p>';
+    const mark = document.createElement("div");
+    mark.className = "welcome-icon";
+    mark.textContent = "A";
+    const heading = document.createElement("h2");
+    heading.textContent = "How can I help?";
+    const paragraph = document.createElement("p");
+    paragraph.textContent = "English, മലയാളം, Manglish — speak naturally. Your data stays local unless you approve an external request.";
+    welcome.append(mark, heading, paragraph);
     messagesEl.append(welcome);
   } else {
     items.forEach(item => addMessage(item.role, item.content));
@@ -83,7 +96,8 @@ form.addEventListener("submit", async event => {
   addMessage("user", message);
   input.value = "";
   sendButton.disabled = true;
-  sendButton.textContent = "Thinking…";
+  sendButton.textContent = "Inspecting…";
+  privacyStatus.textContent = "Inspecting message and recent context locally…";
   try {
     const result = await api("/api/chat", {
       method: "POST",
@@ -91,16 +105,27 @@ form.addEventListener("submit", async event => {
         conversation_id: activeConversation,
         message,
         approve_external: true,
+        approve_sensitive: sensitiveApproval.checked,
       }),
     });
+    privacyStatus.textContent = result.privacy?.redacted_categories?.length
+      ? "Privacy inspection complete · redacted: " + result.privacy.redacted_categories.join(", ") + " · OpenAI"
+      : "Privacy inspection complete · OpenAI";
     addMessage("assistant", result.reply);
     await refreshConversations();
   } catch (error) {
-    showError(error);
+    if (error.code === "sensitive_confirmation_required") {
+      sensitiveApproval.focus();
+      errorEl.textContent = error.message + " Tick the sensitive-information confirmation and send again if you consent.";
+    } else {
+      showError(error);
+    }
+    privacyStatus.textContent = "Request stopped · no response received";
   } finally {
     sendButton.disabled = false;
     sendButton.textContent = "Send ↑";
     approval.checked = false;
+    sensitiveApproval.checked = false;
     input.focus();
   }
 });
@@ -112,7 +137,7 @@ function showError(error) {
 async function start() {
   const health = await api("/api/health");
   document.getElementById("provider-status").textContent =
-    health.api_key_configured ? "OpenAI configured" : "OpenAI key not configured";
+    health.api_key_configured ? "OpenAI configured · privacy gateway on" : "OpenAI key not configured";
   await refreshConversations();
   const items = await api("/api/conversations");
   if (items.length) await openConversation(items[0].id);
