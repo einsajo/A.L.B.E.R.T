@@ -1,6 +1,14 @@
 # A.L.B.E.R.T.
 Privacy-conscious personal AI companion designed for a future Raspberry Pi 5 (16 GB, ARM64). Development is through GitHub; the Pi is a target platform.
 
+## Milestone 4: Local routing and engineering tools
+- Local-first routing: deterministic questions are answered on-device with no provider, no approval prompt, and no network use.
+- Deterministic engineering toolkit: Ohm's law and power, voltage dividers, LED resistor selection with nearest E24 value, series/parallel resistor and capacitor networks, RC time constants, and battery runtime estimates. Results show formulas, units, assumptions, and safety notes for hazardous voltages.
+- Chat can search the local memory and knowledge library and report server diagnostics; say "help" in chat to list local capabilities.
+- Execution mode (local vs external) is recorded per message and shown in the chat UI.
+- New Engineering workspace tab with form-based calculators, also exposed at `POST /api/engineering`.
+- Chat works without an API key for everything local. Open-ended questions still require per-request external approval and pass through the privacy gateway; unconfigured providers fail closed with guidance.
+
 ## Milestone 3: Memory and Knowledge
 - Local SQLite memory with user-managed personal, preference, project, and communication categories.
 - Add, edit, search, and delete memories. No automatic chat extraction or saving.
@@ -32,4 +40,4 @@ Open http://127.0.0.1:8000.
 Voice must have an explicit software mute/unmute control, a persistent visible microphone-active indicator, and no capture/processing while muted. Unmute must be deliberate; no background listening by default. Future Pi hardware should include a physical microphone mute that electrically disconnects or disables microphone input, not merely a software toggle. Do not retain raw audio by default. External STT/TTS must be disclosed and pass through the privacy gateway and explicit consent. Text remains available when muted/offline.
 
 ## Limits
-No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, auth, encryption, backup UI, voice, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization.
+No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, voice, local LLM inference, auth, encryption, backup UI, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
