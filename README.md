@@ -1,6 +1,12 @@
 # A.L.B.E.R.T.
 Privacy-conscious personal AI companion designed for a future Raspberry Pi 5 (16 GB, ARM64). Development is through GitHub; the Pi is a target platform.
 
+## Milestone 5: Personality and response policy
+- Stable, model-independent personality layer in `backend/personality.py` (specification section 2).
+- Every provider receives the same composed system prompt: identity, 60/40 companion–J.A.R.V.I.S. character, English/Malayalam/Manglish language policy, honesty rules (facts vs assumptions vs uncertainty), engineering practice (assumptions, units, safety), and privacy behaviour.
+- Privacy-gateway aliases such as [EMAIL_1] are handled naturally by instruction, so redaction stays invisible in conversation.
+- Tests assert the prompt content and that every provider call receives it; the prompt is deterministic across calls and providers.
+
 ## Milestone 4: Local routing and engineering tools
 - Local-first routing: deterministic questions are answered on-device with no provider, no approval prompt, and no network use.
 - Deterministic engineering toolkit: Ohm's law and power, voltage dividers, LED resistor selection with nearest E24 value, series/parallel resistor and capacitor networks, RC time constants, and battery runtime estimates. Results show formulas, units, assumptions, and safety notes for hazardous voltages.

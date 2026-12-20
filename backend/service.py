@@ -5,17 +5,9 @@ import sqlite3
 from fastapi import HTTPException
 
 from backend import router
+from backend.personality import system_prompt
 from backend.privacy import inspect_outbound
 from backend.providers import ChatProvider, ProviderError
-
-SYSTEM_PROMPT = (
-    "You are A.L.B.E.R.T., a privacy-conscious personal AI and engineering companion. "
-    "Be friendly, composed, precise, and honest about uncertainty. Understand and respond "
-    "naturally in English, Malayalam, Manglish (Malayalam written in Latin letters), and "
-    "mixed Malayalam-English. Preserve the user's chosen language and script where possible. "
-    "Do not claim to execute actions you have not executed. For engineering topics, state "
-    "assumptions, units, and safety limitations."
-)
 
 
 def _store_exchange(conn: sqlite3.Connection, conversation_id: str,
@@ -106,7 +98,7 @@ def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
             },
         )
 
-    provider_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    provider_messages = [{"role": "system", "content": system_prompt()}]
     for row, inspected in zip(history, inspected_history):
         provider_messages.append({"role": row["role"], "content": inspected.text})
     provider_messages.append({"role": "user", "content": inspection.text})
