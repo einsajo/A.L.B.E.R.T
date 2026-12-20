@@ -131,9 +131,10 @@ def _engineering_reply(text: str) -> str | None:
     return None
 
 
-def _fts_match(query: str) -> str:
-    terms = [t.replace('"', '""') for t in query.strip().split() if t]
-    return " AND ".join(f'"{t}"' for t in terms)
+def fts_match(query: str, operator: str = "AND", min_term_length: int = 1) -> str:
+    terms = [t.replace('"', '""') for t in query.strip().split()
+             if len(t) >= min_term_length]
+    return f" {operator} ".join(f'"{t}"' for t in terms)
 
 
 def _search_reply(conn: sqlite3.Connection, text: str) -> str | None:
@@ -151,7 +152,7 @@ def _search_reply(conn: sqlite3.Connection, text: str) -> str | None:
         return None
     if lowered.startswith("search my "):
         query = re.sub(r"^(notes?|library|memory|memories)\s+(for\s+)?", "", query).strip() or query
-    match = _fts_match(query)
+    match = fts_match(query)
     memories = conn.execute(
         "SELECT m.category, m.content FROM memories_fts f JOIN memories m ON m.id=f.memory_id "
         "WHERE memories_fts MATCH ? LIMIT 5", (match,)).fetchall()

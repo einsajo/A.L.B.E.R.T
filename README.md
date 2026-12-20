@@ -1,6 +1,18 @@
 # A.L.B.E.R.T.
 Privacy-conscious personal AI companion designed for a future Raspberry Pi 5 (16 GB, ARM64). Development is through GitHub; the Pi is a target platform.
 
+## Milestone 7: Programmer capability, memory in chat, session approval
+- New programming policy in the personality layer: careful senior programmer across Python, C, C++, embedded C, JavaScript/TypeScript (reads Rust/Go/Java); minimal runnable examples, stated environment and assumptions, no invented APIs, security/concurrency pitfalls flagged, focused tests suggested. When working on A.L.B.E.R.T. itself, the privacy gateway, local-first routing, and provider independence are non-negotiable.
+- Memory now works in chat: up to 3 FTS-relevant memory snippets (max 300 chars each) are included in external requests after redaction, marked as owner-provided facts. Never the full memory store. Disable with `ALBERT_MEMORY_IN_CHAT=off`. The reply's privacy line shows how many memories were used.
+- Session-level external approval: one checkbox approves OpenAI for the rest of the browser-tab session (stored in sessionStorage only). Sensitive-content confirmation still asks every time; local tools never need approval.
+- Friend-review fixes: Malayalam voice-detection regex was doubly-escaped and matched English instead of Malayalam (now fixed); "A.L.B.E.R." typo corrected; voice consent now resets after every recording.
+
+## Milestone 6: Consent-controlled voice
+- Push-to-talk recording only: no background listening, visible MIC OFF/RECORDING indicator, microphone released when recording stops.
+- One-shot transcription: audio goes to OpenAI only with an explicit per-recording consent checkbox and disclosure; recordings are never stored server-side (10 MB limit, audio MIME required).
+- Speech playback uses the browser's installed voices and stays on the device; Malayalam replies select an ml-IN voice.
+- Note: raw audio cannot be redacted by the text privacy gateway; cloud transcription is a disclosed convenience, not the private path. Local STT remains the plan.
+
 ## Milestone 5: Personality and response policy
 - Stable, model-independent personality layer in `backend/personality.py` (specification section 2).
 - Every provider receives the same composed system prompt: identity, 60/40 companion–J.A.R.V.I.S. character, English/Malayalam/Manglish language policy, honesty rules (facts vs assumptions vs uncertainty), engineering practice (assumptions, units, safety), and privacy behaviour.
@@ -19,7 +31,7 @@ Privacy-conscious personal AI companion designed for a future Raspberry Pi 5 (16
 - Local SQLite memory with user-managed personal, preference, project, and communication categories.
 - Add, edit, search, and delete memories. No automatic chat extraction or saving.
 - Local text knowledge library with SQLite FTS5 full-text search.
-- Memory and knowledge are not automatically sent to OpenAI or injected into chat context.
+- Memory and knowledge are user-managed; nothing is extracted automatically. (Milestone 7 adds minimised, redacted, relevant-memory injection into approved external requests — see above.)
 - Responsive Chat, Memory, and Knowledge workspaces.
 
 ## Run locally
@@ -42,11 +54,11 @@ Open http://127.0.0.1:8000.
 
 **Security warning:** Authentication and TLS are not implemented. Anyone on the reachable LAN may access chats, memories, and documents. The normal localhost bind is safest; use 0.0.0.0 only temporarily on a trusted isolated home network.
 
-## Voice privacy requirement (planned, not implemented)
-Voice must have an explicit software mute/unmute control, a persistent visible microphone-active indicator, and no capture/processing while muted. Unmute must be deliberate; no background listening by default. Future Pi hardware should include a physical microphone mute that electrically disconnects or disables microphone input, not merely a software toggle. Do not retain raw audio by default. External STT/TTS must be disclosed and pass through the privacy gateway and explicit consent. Text remains available when muted/offline.
+## Voice privacy rules (implemented in Milestone 6, standing requirements)
+Voice keeps an explicit push-to-talk control, a persistent visible microphone-active indicator, and no capture while not recording. No background listening by default. Future Pi hardware should include a physical microphone mute that electrically disconnects or disables microphone input, not merely a software toggle. Raw audio is not retained by default. External STT is disclosed and requires explicit per-recording consent; text remains available when voice is unavailable.
 
 ## Limits
-No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, voice, local LLM inference, auth, encryption, backup UI, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
+No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, local LLM inference, local speech-to-text, auth, encryption, backup UI, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
 
 ## Privacy-first MVP and free hosting plan
 
