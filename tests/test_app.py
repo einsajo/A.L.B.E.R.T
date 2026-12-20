@@ -50,6 +50,10 @@ class ServiceTests(unittest.TestCase):
             CREATE TABLE messages(id INTEGER PRIMARY KEY AUTOINCREMENT,
                 conversation_id TEXT, role TEXT, content TEXT, mode TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE memories(id TEXT PRIMARY KEY, category TEXT, content TEXT,
+                source TEXT DEFAULT 'user', created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE VIRTUAL TABLE memories_fts USING fts5(memory_id UNINDEXED, category, content);
             INSERT INTO conversations(id,title) VALUES ('c1','test');
         """)
         return conn
