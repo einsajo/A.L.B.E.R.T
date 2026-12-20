@@ -112,6 +112,21 @@ class ApiTests(unittest.TestCase):
         r = client.post("/api/chat", json={"conversation_id": x.json()["id"], "message": "Hi", "approve_external": True})
         self.assertEqual(r.status_code, 503)
 
+    def test_voice_transcription_requires_explicit_audio_consent(self):
+        r = client.post("/api/voice/transcribe", data={"consent_external_audio": "false"},
+                        files={"audio": ("voice.webm", b"fake-audio", "audio/webm")})
+        self.assertEqual(r.status_code, 403)
+
+    def test_voice_transcription_requires_configured_provider(self):
+        r = client.post("/api/voice/transcribe", data={"consent_external_audio": "true"},
+                        files={"audio": ("voice.webm", b"fake-audio", "audio/webm")})
+        self.assertEqual(r.status_code, 503)
+
+    def test_voice_transcription_rejects_non_audio(self):
+        r = client.post("/api/voice/transcribe", data={"consent_external_audio": "true"},
+                        files={"audio": ("voice.txt", b"not audio", "text/plain")})
+        self.assertEqual(r.status_code, 415)
+
     def test_unknown_conversation(self):
         self.assertEqual(client.get("/api/conversations/nope/messages").status_code, 404)
 
