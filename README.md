@@ -47,3 +47,11 @@ Voice must have an explicit software mute/unmute control, a persistent visible m
 
 ## Limits
 No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, voice, local LLM inference, auth, encryption, backup UI, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
+
+## Privacy-first MVP and free hosting plan
+
+The non-negotiable privacy rules, current implementation gaps, staged MVP roadmap, and zero-budget hosting trade-offs are documented in [Privacy-first MVP and zero-budget deployment plan](docs/PRIVACY_FIRST_MVP_AND_FREE_HOSTING_PLAN.md). This plan supersedes any older wording that could be read as allowing sensitive content to leave A.L.B.E.R.T. after generic consent. Free hosting is for a synthetic-data demo until authentication, durable storage, and the privacy/security review are complete.
+
+## Developer handoff
+
+Before implementing the MVP, read [Developer handoff guide](docs/DEVELOPER_HANDOFF.md). It explains the product vision, current code flow, existing and missing functionality, local setup, tests, GitHub collaboration, OpenAI project-key handling, security boundaries, and the ordered implementation backlog.
