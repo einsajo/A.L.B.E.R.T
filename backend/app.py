@@ -5,12 +5,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from backend.engineering import TOOLS
-from backend.providers import OpenAIProvider
+from backend.providers import OpenAIProvider, ProviderError
 from backend.service import run_chat
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ DB_PATH=Path(os.getenv("ALBERT_DB_PATH",str(ROOT/"data"/"albert.db")))
 MODEL=os.getenv("OPENAI_MODEL","gpt-4.1-mini")
 API_KEY=os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
-app=FastAPI(title="A.L.B.E.R.T.",version="0.4.0")
+app=FastAPI(title="A.L.B.E.R.T.",version="0.5.0")
 app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
 @contextmanager
@@ -71,7 +71,34 @@ def provider():
 def index(): return FileResponse(ROOT/"frontend"/"index.html")
 @app.get("/api/health")
 def health():
-    return {"status":"ok","provider":"openai","model":MODEL,"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"execution_modes":["local_tools","external_openai"],"version":app.version}
+    return {"status":"ok","provider":"openai","model":MODEL,"voice":{"transcription_available":bool(API_KEY),"speech_playback":"browser_local","recordings_stored":False},"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"execution_modes":["local_tools","external_openai"],"version":app.version}
+@app.post("/api/voice/transcribe")
+async def transcribe_voice(
+    audio: UploadFile = File(...),
+    consent_external_audio: bool = Form(False),
+):
+    """One-shot transcription; only explicitly approved audio leaves the server."""
+    if not consent_external_audio:
+        raise HTTPException(403, "Explicit approval is required before sending audio to OpenAI.")
+    if not API_KEY:
+        raise HTTPException(503, "No external speech provider is configured. You can type your message instead.")
+    content_type = (audio.content_type or "").lower()
+    if not content_type.startswith("audio/"):
+        raise HTTPException(415, "Upload an audio recording.")
+    payload = await audio.read(10 * 1024 * 1024 + 1)
+    if not payload:
+        raise HTTPException(400, "The recording is empty.")
+    if len(payload) > 10 * 1024 * 1024:
+        raise HTTPException(413, "Recording is too large. Keep it under 10 MB.")
+    try:
+        transcript = provider().transcribe(payload, audio.filename or "recording.webm", content_type)
+    except ProviderError as exc:
+        raise HTTPException(502, str(exc)) from None
+    finally:
+        await audio.close()
+    return {"transcript": transcript, "provider": "openai", "recording_stored": False}
+
+
 @app.get("/api/conversations")
 def conversations():
     with database() as c: return [dict(x) for x in c.execute("SELECT id,title,created_at,updated_at FROM conversations ORDER BY updated_at DESC,rowid DESC")]
