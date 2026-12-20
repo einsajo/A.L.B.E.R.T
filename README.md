@@ -1,6 +1,13 @@
 # A.L.B.E.R.T.
 Privacy-conscious personal AI companion designed for a future Raspberry Pi 5 (16 GB, ARM64). Development is through GitHub; the Pi is a target platform.
 
+## Milestone 8: Secure deployment
+- Owner authentication: `ALBERT_PASSPHRASE` login with HttpOnly, SameSite=Strict session cookie (Secure on HTTPS); sessions hashed at rest; 5 failed logins lock the IP for 10 minutes. Without a passphrase the app stays in open local-dev mode and `/api/health` says so.
+- Rate limits on chat/voice/login (env-configurable), same-origin check on mutations, CSP/nosniff/frame-deny/referrer headers, HSTS on HTTPS.
+- Cost control: per-call token accounting in `usage_log`, monthly hard cap (`ALBERT_MONTHLY_TOKEN_CAP`, fails closed with a polite 503), owner kill switch (`ALBERT_EXTERNAL_DISABLED=1`), usage shown in the sidebar and at `GET /api/usage`.
+- Data controls: `GET /api/export`, `POST /api/import` (FTS rebuilt on import), `DELETE /api/data`.
+- Deployment: `Dockerfile`, `render.yaml` (free tier), and `docs/DEPLOYMENT.md` with env vars, verification steps, and the honest warning that free-tier storage is ephemeral — synthetic data only until Postgres arrives.
+
 ## Milestone 7: Programmer capability, memory in chat, session approval
 - New programming policy in the personality layer: careful senior programmer across Python, C, C++, embedded C, JavaScript/TypeScript (reads Rust/Go/Java); minimal runnable examples, stated environment and assumptions, no invented APIs, security/concurrency pitfalls flagged, focused tests suggested. When working on A.L.B.E.R.T. itself, the privacy gateway, local-first routing, and provider independence are non-negotiable.
 - Memory now works in chat: up to 3 FTS-relevant memory snippets (max 300 chars each) are included in external requests after redaction, marked as owner-provided facts. Never the full memory store. Disable with `ALBERT_MEMORY_IN_CHAT=off`. The reply's privacy line shows how many memories were used.
@@ -52,13 +59,13 @@ Open http://127.0.0.1:8000.
 4. Both devices must be on trusted home Wi-Fi. Allow port 8000 in the computer firewall for private networks only.
 5. Do not use public Wi-Fi or port-forward this development server.
 
-**Security warning:** Authentication and TLS are not implemented. Anyone on the reachable LAN may access chats, memories, and documents. The normal localhost bind is safest; use 0.0.0.0 only temporarily on a trusted isolated home network.
+**Security note:** Owner authentication exists (set `ALBERT_PASSPHRASE`) but TLS terminates at your host. Without a passphrase the app is open: use 0.0.0.0 only temporarily on a trusted isolated home network, and never expose an unauthenticated instance publicly.
 
 ## Voice privacy rules (implemented in Milestone 6, standing requirements)
 Voice keeps an explicit push-to-talk control, a persistent visible microphone-active indicator, and no capture while not recording. No background listening by default. Future Pi hardware should include a physical microphone mute that electrically disconnects or disables microphone input, not merely a software toggle. Raw audio is not retained by default. External STT is disclosed and requires explicit per-recording consent; text remains available when voice is unavailable.
 
 ## Limits
-No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, local LLM inference, local speech-to-text, auth, encryption, backup UI, or Pi hardware validation yet. Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
+No automatic memory extraction, ChatGPT export importer, file/PDF upload, semantic search, web research, image tools, local LLM inference, local speech-to-text, Postgres/durable hosted storage, or Pi hardware validation yet. Rate limits are per-process and sessions live in SQLite (fine for the single-owner MVP). Pattern-based privacy inspection is not guaranteed anonymization, and chat-based engineering parsing is conservative by design; ambiguous questions ask for missing inputs instead of guessing.
 
 ## Privacy-first MVP and free hosting plan
 

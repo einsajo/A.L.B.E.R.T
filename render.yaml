@@ -1,0 +1,23 @@
+# Render free-tier demo deployment. See docs/DEPLOYMENT.md before using.
+# WARNING: the free tier's filesystem is ephemeral — SQLite data does not
+# survive restarts/redeploys. Use /api/export regularly, synthetic data only.
+services:
+  - type: web
+    name: albert
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: ALBERT_PASSPHRASE
+        sync: false   # set in the Render dashboard; required for public hosting
+      - key: OPENAI_API_KEY
+        sync: false   # set in the Render dashboard
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: ALBERT_DB_PATH
+        value: ./data/albert.db
+      - key: ALBERT_MONTHLY_TOKEN_CAP
+        value: "2000000"
+      - key: ALBERT_MEMORY_IN_CHAT
+        value: "on"
