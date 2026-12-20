@@ -22,6 +22,31 @@ class OpenAIProvider:
         self.client = OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
         self.model = model
 
+    def transcribe(self, audio: bytes, filename: str, content_type: str) -> str:
+        """Transcribe explicitly approved audio; never persist the recording."""
+        try:
+            response = self.client.audio.transcriptions.create(
+                model="gpt-4o-mini-transcribe",
+                file=(filename, audio, content_type),
+            )
+            text = (getattr(response, "text", "") or "").strip()
+            if not text:
+                raise ProviderError("No speech was detected in that recording.")
+            return text
+        except ProviderError:
+            raise
+        except Exception as exc:
+            status = getattr(exc, "status_code", None)
+            if status == 401:
+                message = "OpenAI rejected the server credentials. Check the server configuration."
+            elif status == 429:
+                message = "OpenAI rate limit or account quota reached. Check API billing."
+            elif status in (408, 504):
+                message = "Speech recognition timed out. Your recording was not stored."
+            else:
+                message = "Speech recognition is temporarily unavailable. Your recording was not stored."
+            raise ProviderError(message) from None
+
     def complete(self, messages: list[dict[str, str]]) -> tuple[str, dict | None]:
         try:
             response = self.client.responses.create(model=self.model, input=messages)

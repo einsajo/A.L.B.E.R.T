@@ -4,7 +4,7 @@ let activeConversation=null;
 async function api(path,options={}){const r=await fetch(path,{headers:{"Content-Type":"application/json",...(options.headers||{})},...options});const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(typeof d.detail==="string"?d.detail:d.detail?.message||"Request failed");e.code=d.detail?.code;e.status=r.status;throw e;}return d;}
 function node(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n;}
 const MODE_LABELS={local_tools:"LOCAL · ON-DEVICE",external_openai:"EXTERNAL · OPENAI"};
-function addMessage(role,content,mode){messagesEl.querySelector(".welcome")?.remove();const a=node("article","message "+role),l=node("div","message-label",role==="user"?"YOU":"A.L.B.E.R.T."),b=node("div","",content);a.append(l,b);if(role==="assistant"&&mode&&MODE_LABELS[mode])a.append(node("span","mode-badge "+mode,MODE_LABELS[mode]));messagesEl.append(a);messagesEl.scrollTop=messagesEl.scrollHeight;}
+function addMessage(role,content,mode){if(role==="assistant")lastAssistantReply=content;messagesEl.querySelector(".welcome")?.remove();const a=node("article","message "+role),l=node("div","message-label",role==="user"?"YOU":"A.L.B.E.R.T."),b=node("div","",content);a.append(l,b);if(role==="assistant"&&mode&&MODE_LABELS[mode])a.append(node("span","mode-badge "+mode,MODE_LABELS[mode]));messagesEl.append(a);messagesEl.scrollTop=messagesEl.scrollHeight;}
 async function refreshConversations(){const xs=await api("/api/conversations");conversationList.replaceChildren();xs.forEach(x=>{const b=node("button","conversation",x.title);b.addEventListener("click",()=>openConversation(x.id));conversationList.append(b);});}
 async function newConversation(){const x=await api("/api/conversations",{method:"POST",body:JSON.stringify({title:"New conversation"})});activeConversation=x.id;messagesEl.replaceChildren();await refreshConversations();}
 async function openConversation(id){activeConversation=id;const xs=await api("/api/conversations/"+encodeURIComponent(id)+"/messages");messagesEl.replaceChildren();if(!xs.length){const w=node("div","welcome");w.append(node("div","welcome-icon","A"),node("h2","","How can I help?"),node("p","","English, മലയാളം, Manglish — speak naturally. Engineering calculations and library search run locally; say 'help' to see what works offline."));messagesEl.append(w);}else xs.forEach(x=>addMessage(x.role,x.content,x.mode));await refreshConversations();}
@@ -31,5 +31,52 @@ else if(tool==="rc_time_constant"){const r=num(d.resistance),uf=num(d.capacitanc
 else if(tool==="battery_runtime"){const c=num(d.capacity_mah),l=num(d.load_ma);if(c===undefined||l===undefined)throw new Error("Fill capacity and load with numbers.");payload={tool,inputs:{capacity_mah:c,load_ma:l}};}
 else{const inputs={};["voltage","current","resistance","power"].forEach(k=>{const n=num(d[k]);if(n!==undefined)inputs[k]=n;});payload={tool,inputs};}
 const x=await api("/api/engineering",{method:"POST",body:JSON.stringify(payload)});renderCalc(out,x);}catch(err){out.textContent=err.message;}}));
+
+let recorder=null,recordedChunks=[],recordingStream=null,lastAssistantReply="";
+const recordButton=$("record-button"),stopButton=$("stop-button"),voiceState=$("voice-state"),voiceNote=$("voice-note");
+function setVoiceState(label,active=false){voiceState.textContent=label;voiceState.classList.toggle("active",active);}
+function releaseMicrophone(){if(recordingStream){recordingStream.getTracks().forEach(t=>t.stop());recordingStream=null;}}
+recordButton.addEventListener("click",async()=>{
+ try{
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw new Error("This browser does not support microphone recording. You can type instead.");
+  if(!$("approve-audio").checked)throw new Error("First tick the audio-processing consent box. No recording will be sent without it.");
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  recordingStream=stream;recordedChunks=[];
+  const preferred=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t));
+  recorder=new MediaRecorder(stream,preferred?{mimeType:preferred}:{});
+  recorder.ondataavailable=e=>{if(e.data&&e.data.size)recordedChunks.push(e.data);};
+  recorder.onerror=()=>{releaseMicrophone();setVoiceState("MIC OFF");voiceNote.textContent="Recording failed. You can type your message instead.";};
+  recorder.onstop=async()=>{
+   releaseMicrophone();setVoiceState("MIC OFF");recordButton.disabled=false;stopButton.disabled=true;
+   const blob=new Blob(recordedChunks,{type:recorder.mimeType||"audio/webm"});recordedChunks=[];
+   if(!blob.size){voiceNote.textContent="No audio captured. Try again.";return;}
+   voiceNote.textContent="Sending this recording to OpenAI for transcription under your consent…";
+   try{
+    const data=new FormData();data.append("audio",blob,"albert-recording.webm");data.append("consent_external_audio","true");
+    const response=await fetch("/api/voice/transcribe",{method:"POST",body:data});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Transcription failed.");
+    input.value=(input.value.trim()?input.value.trim()+" ":"")+result.transcript;input.focus();
+    voiceNote.textContent="Transcription ready. Review the text, then press Send when you choose. Recording not stored.";
+   }catch(err){voiceNote.textContent=err.message||"Transcription failed. Recording not stored.";}
+  };
+  recorder.start();recordButton.disabled=true;stopButton.disabled=false;setVoiceState("RECORDING",true);
+  voiceNote.textContent="Recording is active. Press Stop to finish; nothing is sent until recording stops.";
+ }catch(err){releaseMicrophone();voiceNote.textContent=err.message||"Microphone unavailable.";}
+});
+stopButton.addEventListener("click",()=>{if(recorder&&recorder.state!=="inactive")recorder.stop();});
+$("speak-last").addEventListener("click",()=>{
+ if(!lastAssistantReply){voiceNote.textContent="There is no assistant reply to speak yet.";return;}
+ if(!("speechSynthesis" in window)){voiceNote.textContent="Speech playback is unavailable in this browser.";return;}
+ window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(lastAssistantReply);
+ utterance.lang=/[\\u0D00-\\u0D7F]/.test(lastAssistantReply)?"ml-IN":"en-IN";
+ utterance.onstart=()=>{voiceNote.textContent="Speaking with a voice installed in this browser. Audio stays on this device.";};
+ utterance.onend=()=>{voiceNote.textContent="Speech playback finished.";};
+ utterance.onerror=()=>{voiceNote.textContent="Browser speech playback failed. Text chat remains available.";};
+ window.speechSynthesis.speak(utterance);
+});
+$("stop-speech").addEventListener("click",()=>{if("speechSynthesis" in window)window.speechSynthesis.cancel();voiceNote.textContent="Speech playback stopped.";});
+window.addEventListener("pagehide",()=>{releaseMicrophone();if(recorder&&recorder.state!=="inactive")recorder.stop();if("speechSynthesis" in window)window.speechSynthesis.cancel();});
+
 async function start(){const h=await api("/api/health");$("provider-status").textContent=h.api_key_configured?"Local tools on · OpenAI configured":"Local tools on · no OpenAI key";await refreshConversations();const xs=await api("/api/conversations");if(xs.length)await openConversation(xs[0].id);else await newConversation();}
 start().catch(showError);
