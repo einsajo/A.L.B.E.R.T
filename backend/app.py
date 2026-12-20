@@ -1,14 +1,17 @@
 """A.L.B.E.R.T. local API."""
 from __future__ import annotations
-import logging, os, sqlite3, uuid
+import logging, os, sqlite3, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlparse
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response, UploadFile, File, Form
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from backend import security
+from backend import usage as usage_tracker
 from backend.engineering import TOOLS
 from backend.providers import OpenAIProvider, ProviderError
 from backend.service import run_chat
@@ -19,8 +22,34 @@ DB_PATH=Path(os.getenv("ALBERT_DB_PATH",str(ROOT/"data"/"albert.db")))
 MODEL=os.getenv("OPENAI_MODEL","gpt-4.1-mini")
 API_KEY=os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
-app=FastAPI(title="A.L.B.E.R.T.",version="0.6.0")
+app=FastAPI(title="A.L.B.E.R.T.",version="0.7.0")
 app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    return await security.security_headers(request, call_next)
+
+@app.middleware("http")
+async def guard_middleware(request: Request, call_next):
+    """Rate limits, same-origin check on mutations, owner auth for /api/*."""
+    path = request.url.path
+    ip = security.client_ip(request)
+    for prefix, env_var, default in security.RATE_RULES:
+        if path.startswith(prefix):
+            limit = int(os.getenv(env_var, str(default)))
+            if not security.rate_limiter.allow(prefix, ip, limit):
+                return JSONResponse({"detail": "Too many requests. Wait a minute and try again."}, status_code=429)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if origin:
+            origin_host = urlparse(origin).netloc
+            if origin_host and origin_host != request.headers.get("host"):
+                return JSONResponse({"detail": "Cross-origin request rejected."}, status_code=403)
+    if path.startswith("/api/") and path not in security.PUBLIC_PATHS and security.auth_enabled():
+        with database() as c:
+            if not security.verify_session(c, request.cookies.get(security.SESSION_COOKIE)):
+                return JSONResponse({"detail": "Sign in required."}, status_code=401)
+    return await call_next(request)
 
 @contextmanager
 def database()->Iterator[sqlite3.Connection]:
@@ -41,6 +70,8 @@ def initialize_database():
         CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(memory_id UNINDEXED,category,content,tokenize='unicode61');
         CREATE TABLE IF NOT EXISTS knowledge_documents(id TEXT PRIMARY KEY,title TEXT NOT NULL,content TEXT NOT NULL,source_name TEXT NOT NULL DEFAULT 'manual note',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(document_id UNINDEXED,title,content,tokenize='unicode61');
+        CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS usage_log(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,provider TEXT NOT NULL,model TEXT,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0);
         """)
         cols={r["name"] for r in c.execute("PRAGMA table_info(messages)")}
         if "mode" not in cols:
@@ -71,7 +102,83 @@ def provider():
 def index(): return FileResponse(ROOT/"frontend"/"index.html")
 @app.get("/api/health")
 def health():
-    return {"status":"ok","provider":"openai","model":MODEL,"voice":{"transcription_available":bool(API_KEY),"speech_playback":"browser_local","recordings_stored":False},"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"memory_in_chat":os.getenv("ALBERT_MEMORY_IN_CHAT","on")!="off","execution_modes":["local_tools","external_openai"],"version":app.version}
+    return {"status":"ok","provider":"openai","model":MODEL,"voice":{"transcription_available":bool(API_KEY),"speech_playback":"browser_local","recordings_stored":False},"api_key_configured":bool(API_KEY),"auth":"enabled" if security.auth_enabled() else "disabled_local_dev_only","external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"memory_in_chat":os.getenv("ALBERT_MEMORY_IN_CHAT","on")!="off","external_disabled":usage_tracker.external_disabled(),"monthly_token_cap":usage_tracker.configured_cap(),"execution_modes":["local_tools","external_openai"],"version":app.version}
+
+class LoginRequest(BaseModel):
+    passphrase:str=Field(min_length=1,max_length=200)
+
+@app.post("/api/login")
+def login(p:LoginRequest,request:Request,response:Response):
+    if not security.auth_enabled():
+        return {"auth":"disabled","message":"No passphrase configured; running in open local mode."}
+    ip=security.client_ip(request)
+    if security.login_locked(ip): raise HTTPException(429,"Too many failed attempts. Try again in about ten minutes.")
+    if not security.check_passphrase(p.passphrase):
+        security.record_login_failure(ip)
+        raise HTTPException(403,"Wrong passphrase.")
+    security.clear_login_failures(ip)
+    with database() as c:
+        token=security.create_session(c)
+    response.set_cookie(security.SESSION_COOKIE,token,max_age=security.SESSION_TTL_SECONDS,httponly=True,samesite="strict",secure=request.url.scheme=="https")
+    return {"auth":"ok"}
+
+@app.post("/api/logout")
+def logout(request:Request,response:Response):
+    token=request.cookies.get(security.SESSION_COOKIE)
+    if token:
+        with database() as c:
+            security.delete_session(c,token)
+    response.delete_cookie(security.SESSION_COOKIE)
+    return {"auth":"logged_out"}
+
+@app.get("/api/me")
+def me():
+    return {"auth_enabled":security.auth_enabled()}
+
+@app.get("/api/usage")
+def usage_status():
+    with database() as c:
+        totals=usage_tracker.month_total(c)
+    cap=usage_tracker.configured_cap()
+    return {"month":time.strftime("%Y-%m"),**totals,"cap":cap,"remaining":(cap-totals["total"]) if cap is not None else None,"external_disabled":usage_tracker.external_disabled()}
+
+@app.get("/api/export")
+def export_data():
+    with database() as c:
+        return {"conversations":[dict(r) for r in c.execute("SELECT * FROM conversations")],"messages":[dict(r) for r in c.execute("SELECT * FROM messages")],"memories":[dict(r) for r in c.execute("SELECT * FROM memories")],"knowledge_documents":[dict(r) for r in c.execute("SELECT * FROM knowledge_documents")]}
+
+class ImportPayload(BaseModel):
+    conversations:list[dict]=[]
+    messages:list[dict]=[]
+    memories:list[dict]=[]
+    knowledge_documents:list[dict]=[]
+
+@app.post("/api/import")
+def import_data(p:ImportPayload):
+    try:
+        with database() as c:
+            for x in p.conversations:
+                c.execute("INSERT OR REPLACE INTO conversations(id,title,created_at,updated_at) VALUES(?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))",(x["id"],x["title"],x.get("created_at"),x.get("updated_at")))
+            for x in p.messages:
+                c.execute("INSERT OR REPLACE INTO messages(id,conversation_id,role,content,mode,created_at) VALUES(?,?,?,?,?,COALESCE(?,CURRENT_TIMESTAMP))",(x["id"],x["conversation_id"],x["role"],x["content"],x.get("mode"),x.get("created_at")))
+            for x in p.memories:
+                c.execute("INSERT OR REPLACE INTO memories(id,category,content,source,created_at,updated_at) VALUES(?,?,?,COALESCE(?,'user'),COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))",(x["id"],x["category"],x["content"],x.get("source"),x.get("created_at"),x.get("updated_at")))
+            for x in p.knowledge_documents:
+                c.execute("INSERT OR REPLACE INTO knowledge_documents(id,title,content,source_name,created_at,updated_at) VALUES(?,?,?,COALESCE(?,'manual note'),COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))",(x["id"],x["title"],x["content"],x.get("source_name"),x.get("created_at"),x.get("updated_at")))
+            c.execute("DELETE FROM memories_fts")
+            c.execute("INSERT INTO memories_fts(memory_id,category,content) SELECT id,category,content FROM memories")
+            c.execute("DELETE FROM knowledge_fts")
+            c.execute("INSERT INTO knowledge_fts(document_id,title,content) SELECT id,title,content FROM knowledge_documents")
+    except (KeyError,TypeError) as exc:
+        raise HTTPException(422,f"Malformed import payload: missing field {exc}") from None
+    return {"imported":{"conversations":len(p.conversations),"messages":len(p.messages),"memories":len(p.memories),"knowledge_documents":len(p.knowledge_documents)}}
+
+@app.delete("/api/data")
+def delete_all_data():
+    with database() as c:
+        for table in ("messages","conversations","memories","memories_fts","knowledge_documents","knowledge_fts","usage_log"):
+            c.execute(f"DELETE FROM {table}")
+        return {"deleted":True}
 @app.post("/api/voice/transcribe")
 async def transcribe_voice(
     audio: UploadFile = File(...),

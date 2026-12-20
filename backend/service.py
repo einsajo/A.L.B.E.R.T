@@ -6,6 +6,7 @@ import sqlite3
 from fastapi import HTTPException
 
 from backend import router
+from backend import usage as usage_tracker
 from backend.personality import system_prompt
 from backend.privacy import inspect_outbound
 from backend.providers import ChatProvider, ProviderError
@@ -88,6 +89,18 @@ def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
             "No external AI provider is configured. Local tools still work: try 'help', an "
             "engineering calculation, or searching your library.",
         )
+    if usage_tracker.external_disabled():
+        raise HTTPException(
+            503,
+            "External AI is disabled by the owner kill switch. Local tools still work: "
+            "try 'help', an engineering calculation, or searching your library.",
+        )
+    if usage_tracker.budget_exceeded(conn):
+        raise HTTPException(
+            503,
+            "The monthly external token budget is reached, so external AI is paused "
+            "until next month. Local tools still work: try 'help'.",
+        )
 
     inspection = inspect_outbound(message)
     if inspection.sensitive and not approve_sensitive:
@@ -146,6 +159,7 @@ def run_chat(conn: sqlite3.Connection, conversation_id: str, message: str,
         answer, usage = provider.complete(provider_messages)
     except ProviderError as exc:
         raise HTTPException(502, str(exc)) from None
+    usage_tracker.record(conn, provider.name, getattr(provider, "model", None), usage)
 
     # Restore aliases locally only after the provider responds. Raw user text and
     # restored answer are stored locally; only redacted content crosses the boundary.
