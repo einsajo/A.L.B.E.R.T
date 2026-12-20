@@ -13,3 +13,4 @@
 .voice-actions button:disabled{opacity:.45}
 .voice-consent{margin-top:8px}
 @media(max-width:520px){.voice-actions button{flex:1 1 calc(50% - 7px)}}
+.side-foot{flex-direction:column;align-items:flex-start;gap:6px}.side-foot-row{display:flex;align-items:center;gap:9px}.usage-status{font-size:10px;color:#8296a1}.login-overlay{position:fixed;inset:0;background:#0c141af2;display:grid;place-items:center;z-index:50}.login-card{display:grid;gap:12px;justify-items:center;max-width:330px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:34px 28px;text-align:center}.login-card h2{margin:0}.login-card p{color:var(--muted);font-size:12px;margin:0;line-height:1.6}.login-card input{width:100%;background:#101b23;border:1px solid var(--line);border-radius:8px;color:var(--text);font:14px/1.6 system-ui;padding:10px}.login-card button{background:var(--accent);color:#102029;border:0;border-radius:9px;padding:10px 20px;font-weight:700;font-size:13px}

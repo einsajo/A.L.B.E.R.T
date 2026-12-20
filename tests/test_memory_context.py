@@ -34,6 +34,9 @@ def db():
             source_name TEXT DEFAULT 'manual note', created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE VIRTUAL TABLE knowledge_fts USING fts5(document_id UNINDEXED, title, content);
+        CREATE TABLE usage_log(id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP, provider TEXT NOT NULL,
+            model TEXT, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0);
         INSERT INTO conversations(id,title) VALUES ('c1','test');
         INSERT INTO memories(id,category,content) VALUES
             ('m1','preference','I prefer Malayalam and Manglish explanations'),
