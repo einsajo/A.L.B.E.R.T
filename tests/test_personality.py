@@ -46,6 +46,13 @@ class PersonalityPromptTests(unittest.TestCase):
         self.assertIn("assumptions", prompt)
         self.assertIn("mains voltage", prompt)
 
+    def test_programming_policy(self):
+        prompt = system_prompt()
+        self.assertIn("senior programmer", prompt)
+        self.assertIn("Never invent APIs", prompt)
+        self.assertIn("JavaScript", prompt)
+        self.assertIn("privacy gateway", prompt)
+
     def test_alias_guidance_is_present(self):
         prompt = system_prompt()
         self.assertIn("[EMAIL_1]", prompt)

@@ -43,7 +43,7 @@ The current main branch contains:
 Important gaps:
 - The current privacy detector is intentionally limited and is not a complete PII/secret/confidentiality classifier. It does not reliably recognise arbitrary names, addresses, Malayalam/Manglish identifiers or indirect disclosures.
 - Sensitive project content and ambiguous high-risk text need stricter fail-closed behaviour and better user-facing disclosure.
-- The open voice PR currently uploads raw audio to OpenAI after a consent checkbox. Raw audio is not redacted by the text privacy gateway. Do not merge or enable cloud transcription as a privacy-safe feature until this is redesigned.
+- Cloud voice transcription (Milestone 6) is merged with per-recording explicit consent, clear disclosure that the recording goes to OpenAI, no server-side audio storage, and browser-local speech playback. Raw audio cannot be redacted by the text privacy gateway, so this remains a deliberate per-recording exception, not a privacy-safe default. The default direction is still local speech-to-text; present cloud transcription as a convenience, never as the private path. Remaining gaps: no rate limiting on the transcription endpoint, and Malayalam/Manglish transcription accuracy is unverified.
 - The app has no production authentication, TLS deployment configuration, robust per-user isolation, or durable hosted storage migration. Do not expose the current app publicly with personal data.
 
 ## 3. Zero-budget hosting: what is and is not possible

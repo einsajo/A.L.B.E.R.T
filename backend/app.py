@@ -19,7 +19,7 @@ DB_PATH=Path(os.getenv("ALBERT_DB_PATH",str(ROOT/"data"/"albert.db")))
 MODEL=os.getenv("OPENAI_MODEL","gpt-4.1-mini")
 API_KEY=os.getenv("OPENAI_API_KEY")
 logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO"))
-app=FastAPI(title="A.L.B.E.R.T.",version="0.5.0")
+app=FastAPI(title="A.L.B.E.R.T.",version="0.6.0")
 app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
 @contextmanager
@@ -71,7 +71,7 @@ def provider():
 def index(): return FileResponse(ROOT/"frontend"/"index.html")
 @app.get("/api/health")
 def health():
-    return {"status":"ok","provider":"openai","model":MODEL,"voice":{"transcription_available":bool(API_KEY),"speech_playback":"browser_local","recordings_stored":False},"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"execution_modes":["local_tools","external_openai"],"version":app.version}
+    return {"status":"ok","provider":"openai","model":MODEL,"voice":{"transcription_available":bool(API_KEY),"speech_playback":"browser_local","recordings_stored":False},"api_key_configured":bool(API_KEY),"external_processing":"per_request_approval_and_sensitive_confirmation","privacy_gateway":"enabled","memory":"local_sqlite","knowledge_search":"sqlite_fts5","routing":"local_first","local_tools":sorted(TOOLS),"memory_in_chat":os.getenv("ALBERT_MEMORY_IN_CHAT","on")!="off","execution_modes":["local_tools","external_openai"],"version":app.version}
 @app.post("/api/voice/transcribe")
 async def transcribe_voice(
     audio: UploadFile = File(...),
