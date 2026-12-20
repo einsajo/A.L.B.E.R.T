@@ -80,11 +80,11 @@ async def transcribe_voice(
     """One-shot transcription; only explicitly approved audio leaves the server."""
     if not consent_external_audio:
         raise HTTPException(403, "Explicit approval is required before sending audio to OpenAI.")
-    if not API_KEY:
-        raise HTTPException(503, "No external speech provider is configured. You can type your message instead.")
     content_type = (audio.content_type or "").lower()
     if not content_type.startswith("audio/"):
         raise HTTPException(415, "Upload an audio recording.")
+    if not API_KEY:
+        raise HTTPException(503, "No external speech provider is configured. You can type your message instead.")
     payload = await audio.read(10 * 1024 * 1024 + 1)
     if not payload:
         raise HTTPException(400, "The recording is empty.")
